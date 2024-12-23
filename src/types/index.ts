@@ -1,25 +1,17 @@
-export interface ValidateOptions {
+export interface CliOptions {
+  file?: string;
   schema?: string;
-  format: string;
-  strict: boolean;
+  format?: string;
+  strict?: boolean;
+  verbose?: boolean;
+  output?: string;
 }
 
-export interface ValidationResult {
-  valid: boolean;
-  errors: ValidationError[];
-  warnings: ValidationWarning[];
+export interface ConfigFile {
+  path: string;
+  format: 'env' | 'yaml' | 'json';
+  content: Record<string, any>;
 }
 
-export interface ValidationError {
-  field: string;
-  message: string;
-  value?: any;
-}
-
-export interface ValidationWarning {
-  field: string;
-  message: string;
-  suggestion?: string;
-}
-
-export type FileFormat = 'env' | 'yaml' | 'json';
+// Re-export schema types
+export * from './schema';
