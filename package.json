@@ -1,24 +1,27 @@
 {
   "name": "env-config-validator",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "A CLI tool that validates environment configuration files against defined schemas and checks for missing or invalid variables",
   "main": "dist/index.js",
+  "type": "module",
   "bin": {
-    "env-validator": "dist/index.js"
+    "env-config-validator": "./dist/index.js"
   },
   "scripts": {
     "build": "tsc",
+    "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
-    "dev": "ts-node src/index.ts",
     "test": "jest",
-    "lint": "eslint src/**/*.ts",
-    "format": "prettier --write src/**/*.ts"
+    "lint": "eslint src --ext .ts",
+    "lint:fix": "eslint src --ext .ts --fix",
+    "clean": "rimraf dist"
   },
   "keywords": [
     "environment",
+    "configuration",
     "validation",
-    "config",
     "cli",
+    "schema",
     "env",
     "yaml",
     "json"
@@ -27,22 +30,24 @@
   "license": "MIT",
   "dependencies": {
     "commander": "^11.1.0",
-    "js-yaml": "^4.1.0",
-    "chalk": "^4.1.2"
+    "yaml": "^2.3.4",
+    "chalk": "^5.3.0",
+    "ajv": "^8.12.0",
+    "ajv-formats": "^2.1.1"
   },
   "devDependencies": {
     "@types/node": "^20.8.0",
-    "@types/js-yaml": "^4.0.9",
     "typescript": "^5.2.2",
-    "ts-node": "^10.9.1",
+    "tsx": "^3.14.0",
     "jest": "^29.7.0",
     "@types/jest": "^29.5.5",
+    "ts-jest": "^29.1.1",
     "eslint": "^8.51.0",
     "@typescript-eslint/eslint-plugin": "^6.7.4",
     "@typescript-eslint/parser": "^6.7.4",
-    "prettier": "^3.0.3"
+    "rimraf": "^5.0.5"
   },
   "engines": {
-    "node": ">=16.0.0"
+    "node": ">=18.0.0"
   }
 }
