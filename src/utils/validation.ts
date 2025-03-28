@@ -1,195 +1,101 @@
-import { Schema, ValidationResult, FieldSchema } from '../types/schema';
 import { ValidationError } from '../errors/validation-error';
+import { ParserError } from '../errors/parser-error';
 import { SchemaError } from '../errors/schema-error';
+import { Schema } from '../types/schema';
+import { EnvValidator } from '../validators/env-validator';
+import { BaseValidator } from '../validators/base-validator';
 
-export class Validator {
-  private schema: Schema;
+export interface ValidationOptions {
+  strict?: boolean;
+  allowExtraFields?: boolean;
+  coerceTypes?: boolean;
+}
 
-  constructor(schema: Schema) {
-    this.validateSchema(schema);
-    this.schema = schema;
+export interface ValidationResult {
+  isValid: boolean;
+  errors: ValidationError[];
+  warnings?: string[];
+}
+
+export class ValidationService {
+  private validator: BaseValidator;
+
+  constructor(schema: Schema, fileType: string) {
+    this.validator = this.createValidator(schema, fileType);
   }
 
-  private validateSchema(schema: Schema): void {
-    if (!schema.fields || typeof schema.fields !== 'object') {
-      throw new SchemaError('Schema must contain a fields object');
-    }
-
-    for (const [fieldName, fieldSchema] of Object.entries(schema.fields)) {
-      this.validateFieldSchema(fieldName, fieldSchema);
-    }
-  }
-
-  private validateFieldSchema(fieldName: string, fieldSchema: FieldSchema): void {
-    if (!fieldSchema.type) {
-      throw new SchemaError(`Field '${fieldName}' must specify a type`);
-    }
-
-    const validTypes = ['string', 'number', 'boolean', 'array'];
-    if (!validTypes.includes(fieldSchema.type)) {
-      throw new SchemaError(
-        `Field '${fieldName}' has invalid type '${fieldSchema.type}'. Valid types: ${validTypes.join(', ')}`
-      );
-    }
-  }
-
-  validate(data: Record<string, any>): ValidationResult {
-    const errors: ValidationError[] = [];
-    const warnings: string[] = [];
-
-    // Check for missing required fields
-    this.validateRequiredFields(data, errors);
-
-    // Validate existing fields
-    this.validateExistingFields(data, errors, warnings);
-
-    // Check for unknown fields
-    this.checkUnknownFields(data, warnings);
-
-    return {
-      isValid: errors.length === 0,
-      errors,
-      warnings
-    };
-  }
-
-  private validateRequiredFields(data: Record<string, any>, errors: ValidationError[]): void {
-    for (const [fieldName, fieldSchema] of Object.entries(this.schema.fields)) {
-      if (fieldSchema.required && !(fieldName in data)) {
-        errors.push(new ValidationError(
-          `Missing required field: ${fieldName}`,
-          fieldName,
-          'MISSING_REQUIRED'
-        ));
-      }
-    }
-  }
-
-  private validateExistingFields(
-    data: Record<string, any>,
-    errors: ValidationError[],
-    warnings: string[]
-  ): void {
-    for (const [fieldName, value] of Object.entries(data)) {
-      const fieldSchema = this.schema.fields[fieldName];
-      
-      if (!fieldSchema) {
-        continue; // Will be handled in checkUnknownFields
-      }
-
-      try {
-        this.validateFieldValue(fieldName, value, fieldSchema, errors);
-      } catch (error) {
-        errors.push(new ValidationError(
-          `Validation error for field '${fieldName}': ${error.message}`,
-          fieldName,
-          'VALIDATION_ERROR'
-        ));
-      }
-    }
-  }
-
-  private validateFieldValue(
-    fieldName: string,
-    value: any,
-    fieldSchema: FieldSchema,
-    errors: ValidationError[]
-  ): void {
-    // Type validation
-    if (!this.isValidType(value, fieldSchema.type)) {
-      errors.push(new ValidationError(
-        `Field '${fieldName}' expected type '${fieldSchema.type}' but got '${typeof value}'`,
-        fieldName,
-        'TYPE_MISMATCH'
-      ));
-      return;
-    }
-
-    // Pattern validation for strings
-    if (fieldSchema.type === 'string' && fieldSchema.pattern) {
-      const regex = new RegExp(fieldSchema.pattern);
-      if (!regex.test(value as string)) {
-        errors.push(new ValidationError(
-          `Field '${fieldName}' does not match required pattern: ${fieldSchema.pattern}`,
-          fieldName,
-          'PATTERN_MISMATCH'
-        ));
-      }
-    }
-
-    // Range validation for numbers
-    if (fieldSchema.type === 'number') {
-      this.validateNumberRange(fieldName, value as number, fieldSchema, errors);
-    }
-
-    // Array validation
-    if (fieldSchema.type === 'array' && fieldSchema.items) {
-      this.validateArrayItems(fieldName, value as any[], fieldSchema, errors);
-    }
-  }
-
-  private validateNumberRange(
-    fieldName: string,
-    value: number,
-    fieldSchema: FieldSchema,
-    errors: ValidationError[]
-  ): void {
-    if (fieldSchema.min !== undefined && value < fieldSchema.min) {
-      errors.push(new ValidationError(
-        `Field '${fieldName}' value ${value} is below minimum ${fieldSchema.min}`,
-        fieldName,
-        'BELOW_MINIMUM'
-      ));
-    }
-
-    if (fieldSchema.max !== undefined && value > fieldSchema.max) {
-      errors.push(new ValidationError(
-        `Field '${fieldName}' value ${value} is above maximum ${fieldSchema.max}`,
-        fieldName,
-        'ABOVE_MAXIMUM'
-      ));
-    }
-  }
-
-  private validateArrayItems(
-    fieldName: string,
-    value: any[],
-    fieldSchema: FieldSchema,
-    errors: ValidationError[]
-  ): void {
-    if (!fieldSchema.items) return;
-
-    value.forEach((item, index) => {
-      if (!this.isValidType(item, fieldSchema.items!.type)) {
-        errors.push(new ValidationError(
-          `Field '${fieldName}[${index}]' expected type '${fieldSchema.items!.type}' but got '${typeof item}'`,
-          `${fieldName}[${index}]`,
-          'TYPE_MISMATCH'
-        ));
-      }
-    });
-  }
-
-  private isValidType(value: any, expectedType: string): boolean {
-    switch (expectedType) {
-      case 'string':
-        return typeof value === 'string';
-      case 'number':
-        return typeof value === 'number' && !isNaN(value);
-      case 'boolean':
-        return typeof value === 'boolean' || value === 'true' || value === 'false';
-      case 'array':
-        return Array.isArray(value);
+  private createValidator(schema: Schema, fileType: string): BaseValidator {
+    switch (fileType) {
+      case 'env':
+        return new EnvValidator(schema);
       default:
-        return false;
+        // For now, use EnvValidator as default, will add others later
+        return new EnvValidator(schema);
     }
   }
 
-  private checkUnknownFields(data: Record<string, any>, warnings: string[]): void {
-    for (const fieldName of Object.keys(data)) {
-      if (!this.schema.fields[fieldName]) {
-        warnings.push(`Unknown field '${fieldName}' found in configuration`);
+  validate(data: Record<string, any>, options: ValidationOptions = {}): ValidationResult {
+    try {
+      const errors = this.validator.validate(data);
+      const warnings: string[] = [];
+
+      // Check for extra fields if not allowed
+      if (!options.allowExtraFields) {
+        const schemaFields = new Set(Object.keys(this.validator['schema'].rules || {}));
+        const dataFields = new Set(Object.keys(data));
+        
+        for (const field of dataFields) {
+          if (!schemaFields.has(field)) {
+            if (options.strict) {
+              errors.push(new ValidationError(
+                `Unexpected field: ${field}`,
+                field
+              ));
+            } else {
+              warnings.push(`Warning: Unexpected field '${field}' found`);
+            }
+          }
+        }
       }
+
+      return {
+        isValid: errors.length === 0,
+        errors,
+        warnings: warnings.length > 0 ? warnings : undefined
+      };
+    } catch (error) {
+      return {
+        isValid: false,
+        errors: [new ValidationError(
+          `Validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          'validation'
+        )]
+      };
     }
   }
+}
+
+// Legacy function for backward compatibility
+export function validateEnvironmentData(
+  data: Record<string, any>,
+  schema: Schema
+): ValidationResult {
+  const service = new ValidationService(schema, 'env');
+  return service.validate(data);
+}
+
+export function createValidationError(message: string, field?: string): ValidationError {
+  return new ValidationError(message, field);
+}
+
+export function isValidationError(error: Error): error is ValidationError {
+  return error instanceof ValidationError;
+}
+
+export function isParserError(error: Error): error is ParserError {
+  return error instanceof ParserError;
+}
+
+export function isSchemaError(error: Error): error is SchemaError {
+  return error instanceof SchemaError;
 }
