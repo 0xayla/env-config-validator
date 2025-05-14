@@ -1,23 +1,28 @@
 #!/usr/bin/env node
 
-import { Command } from 'commander';
-import { validateConfig } from './commands/validate';
-import { version } from '../package.json';
+import { runCLI } from './cli';
+import { handleError } from './errors';
 
-const program = new Command();
+// Handle uncaught exceptions and rejections
+process.on('uncaughtException', (error) => {
+  console.error('Uncaught Exception:', error.message);
+  process.exit(1);
+});
 
-program
-  .name('env-config-validator')
-  .description('A CLI tool that validates environment configuration files against defined schemas')
-  .version(version);
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled Rejection:', reason);
+  process.exit(1);
+});
 
-program
-  .command('validate')
-  .description('Validate environment configuration files')
-  .argument('<config-file>', 'Path to the configuration file to validate')
-  .option('-s, --schema <schema>', 'Path to the validation schema file')
-  .option('-f, --format <format>', 'File format (env, yaml, json)', 'auto')
-  .option('--strict', 'Enable strict mode validation', false)
-  .action(validateConfig);
+try {
+  runCLI();
+} catch (error) {
+  handleError(error as Error);
+  process.exit(1);
+}
 
-program.parse();
+export * from './types';
+export * from './parsers';
+export * from './validators';
+export * from './utils';
+export * from './errors';
