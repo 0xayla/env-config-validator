@@ -1,38 +1,59 @@
-export class ValidationError extends Error {
-  public readonly field: string;
-  public readonly code: string;
-  public readonly severity: 'error' | 'warning';
+import { BaseError } from './base-error';
+import { ValidationResult } from '../types';
+
+export class ValidationError extends BaseError {
+  public readonly field?: string;
+  public readonly expectedType?: string;
+  public readonly actualValue?: any;
 
   constructor(
     message: string,
-    field: string,
-    code: string,
-    severity: 'error' | 'warning' = 'error'
+    field?: string,
+    expectedType?: string,
+    actualValue?: any
   ) {
-    super(message);
-    this.name = 'ValidationError';
-    this.field = field;
-    this.code = code;
-    this.severity = severity;
-
-    // Maintains proper stack trace for where our error was thrown (only available on V8)
-    if (Error.captureStackTrace) {
-      Error.captureStackTrace(this, ValidationError);
-    }
-  }
-
-  toJSON(): Record<string, any> {
-    return {
-      name: this.name,
-      message: this.message,
-      field: this.field,
-      code: this.code,
-      severity: this.severity,
-      stack: this.stack
+    const details = {
+      ...(field && { field }),
+      ...(expectedType && { expectedType }),
+      ...(actualValue !== undefined && { actualValue })
     };
+
+    super(message, 'VALIDATION_ERROR', Object.keys(details).length > 0 ? details : undefined);
+    this.field = field;
+    this.expectedType = expectedType;
+    this.actualValue = actualValue;
   }
 
-  toString(): string {
-    return `${this.severity.toUpperCase()}: ${this.message} (field: ${this.field}, code: ${this.code})`;
+  public static fromValidationResult(result: ValidationResult): ValidationError[] {
+    return result.errors.map(error => 
+      new ValidationError(
+        error.message,
+        error.field,
+        error.expectedType,
+        error.actualValue
+      )
+    );
+  }
+
+  public static missingVariable(variableName: string, filePath: string): ValidationError {
+    return new ValidationError(
+      `Missing required environment variable: ${variableName}`,
+      variableName,
+      undefined,
+      undefined
+    );
+  }
+
+  public static invalidType(
+    variableName: string,
+    expectedType: string,
+    actualValue: any
+  ): ValidationError {
+    return new ValidationError(
+      `Invalid type for variable '${variableName}'. Expected ${expectedType}, got ${typeof actualValue}`,
+      variableName,
+      expectedType,
+      actualValue
+    );
   }
 }
