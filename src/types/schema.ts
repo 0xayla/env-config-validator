@@ -1,51 +1,47 @@
-export interface VariableDefinition {
-  type: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'url' | 'email' | 'port';
+import { RuleDefinition } from './rules.js';
+
+export interface VariableSchema {
+  name: string;
+  type: 'string' | 'number' | 'boolean' | 'json';
   required?: boolean;
   description?: string;
   default?: any;
-  enum?: any[];
-  pattern?: string;
-  min?: number;
-  max?: number;
-  format?: string;
+  rules?: RuleDefinition[];
 }
 
-export interface SchemaRule {
-  type: 'mutually_exclusive' | 'conditional' | 'dependency' | 'custom';
-  variables: string[];
-  message?: string;
-  condition?: string;
-  then?: string[];
-  requires?: string[];
-  validator?: (envData: Record<string, any>, variables: string[]) => ValidationError[] | null;
-}
-
-export interface ValidationSchema {
-  version?: string;
-  name?: string;
-  description?: string;
-  strict?: boolean;
-  variables: Record<string, VariableDefinition>;
-  rules?: SchemaRule[];
+export interface ConfigSchema {
+  version: string;
+  variables: VariableSchema[];
   metadata?: {
+    name?: string;
+    description?: string;
     author?: string;
-    created?: string;
-    updated?: string;
-    tags?: string[];
+    version?: string;
   };
+}
+
+export interface SchemaValidationOptions {
+  strict?: boolean;
+  allowUndefined?: boolean;
+  customRules?: { [key: string]: any };
 }
 
 export interface SchemaValidationResult {
   valid: boolean;
-  errors: ValidationError[];
-  warnings?: string[];
-  summary: {
-    totalVariables: number;
-    requiredVariables: number;
-    validatedVariables: number;
-    missingRequired: number;
-    invalidValues: number;
-  };
+  errors: SchemaValidationError[];
+  warnings?: SchemaValidationWarning[];
 }
 
-import { ValidationError } from '../errors/validation-error';
+export interface SchemaValidationError {
+  variable: string;
+  message: string;
+  type: 'missing' | 'invalid-type' | 'rule-violation' | 'schema-error';
+  value?: any;
+  ruleName?: string;
+}
+
+export interface SchemaValidationWarning {
+  variable: string;
+  message: string;
+  type: 'deprecated' | 'unused' | 'suggestion';
+}
