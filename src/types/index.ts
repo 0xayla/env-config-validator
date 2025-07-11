@@ -1,37 +1,87 @@
-export interface ValidationOptions {
-  strictMode?: boolean;
-  allowExtra?: boolean;
-  continueOnError?: boolean;
-  outputFormat?: 'text' | 'json' | 'table';
+export interface ValidationResult {
+  valid: boolean;
+  errors: ValidationError[];
+  warnings: ValidationError[];
+  metadata: {
+    file: string;
+    format: string;
+    variableCount: number;
+    processingTime: number;
+  };
 }
 
-export interface ValidationResult {
-  isValid: boolean;
-  errors: string[];
-  warnings: string[];
-  summary: {
-    total: number;
-    valid: number;
-    invalid: number;
-    missing: number;
-  };
+export interface ValidationError {
+  message: string;
+  code: string;
+  severity: 'error' | 'warning' | 'info';
+  variable?: string;
+  file?: string;
+  line?: number;
+  column?: number;
+  context?: Record<string, unknown>;
+  timestamp?: Date;
+  suggestions?: string[];
 }
 
 export interface ConfigFile {
   path: string;
   format: 'env' | 'yaml' | 'json';
-  variables: Record<string, string>;
+  content: Record<string, unknown>;
+  variables: Record<string, string | number | boolean>;
 }
 
-export interface Parser {
-  parse(content: string): Record<string, string>;
-  supports(filePath: string): boolean;
+export interface ValidationContext {
+  file: ConfigFile;
+  schema?: SchemaDefinition;
+  options: ValidationOptions;
 }
 
-export interface Validator {
-  validate(configFile: ConfigFile, schema?: any): Promise<ValidationResult>;
+export interface ValidationOptions {
+  strict?: boolean;
+  allowUndefined?: boolean;
+  typeCoercion?: boolean;
+  customRules?: string[];
+  ignorePatterns?: string[];
+  verbose?: boolean;
 }
 
-// Re-export type validation types
-export * from './variable-types.js';
-export * from './schema.js';
+export interface SchemaDefinition {
+  version: string;
+  variables: Record<string, VariableSchema>;
+  rules?: RuleDefinition[];
+  metadata?: {
+    name?: string;
+    description?: string;
+    author?: string;
+    version?: string;
+  };
+}
+
+export interface VariableSchema {
+  type: 'string' | 'number' | 'boolean' | 'array' | 'object';
+  required?: boolean;
+  default?: unknown;
+  description?: string;
+  validation?: {
+    pattern?: string;
+    minLength?: number;
+    maxLength?: number;
+    min?: number;
+    max?: number;
+    enum?: unknown[];
+    custom?: string;
+  };
+}
+
+export interface RuleDefinition {
+  name: string;
+  description?: string;
+  severity: 'error' | 'warning' | 'info';
+  condition: string;
+  message?: string;
+}
+
+export * from './cli';
+export * from './schema';
+export * from './variable-types';
+export * from './rules';

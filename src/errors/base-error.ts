@@ -1,42 +1,52 @@
 export abstract class BaseError extends Error {
   public readonly code: string;
-  public readonly details?: Record<string, any>;
+  public readonly context?: Record<string, unknown>;
   public readonly timestamp: Date;
+  public readonly severity: 'error' | 'warning' | 'info';
 
   constructor(
     message: string,
     code: string,
-    details?: Record<string, any>
+    context?: Record<string, unknown>,
+    severity: 'error' | 'warning' | 'info' = 'error'
   ) {
     super(message);
     this.name = this.constructor.name;
     this.code = code;
-    this.details = details;
+    this.context = context;
     this.timestamp = new Date();
-    
-    // Maintain proper stack trace
-    if (Error.captureStackTrace) {
-      Error.captureStackTrace(this, this.constructor);
-    }
+    this.severity = severity;
+
+    // Ensure the error stack is properly captured
+    Error.captureStackTrace?.(this, this.constructor);
   }
 
-  public toJSON(): Record<string, any> {
+  /**
+   * Convert error to a structured object for serialization
+   */
+  toJSON(): Record<string, unknown> {
     return {
       name: this.name,
       message: this.message,
       code: this.code,
-      details: this.details,
+      context: this.context,
       timestamp: this.timestamp.toISOString(),
+      severity: this.severity,
       stack: this.stack
     };
   }
 
-  public toString(): string {
-    const base = `${this.name} [${this.code}]: ${this.message}`;
-    if (this.details) {
-      const detailsStr = JSON.stringify(this.details, null, 2);
-      return `${base}\nDetails: ${detailsStr}`;
-    }
-    return base;
+  /**
+   * Get a user-friendly error message
+   */
+  getUserMessage(): string {
+    return this.message;
+  }
+
+  /**
+   * Check if this error is recoverable
+   */
+  isRecoverable(): boolean {
+    return this.severity !== 'error';
   }
 }
