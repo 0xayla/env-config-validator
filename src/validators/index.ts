@@ -1,41 +1,79 @@
-export { BaseValidator } from './base-validator';
-export { EnvValidator } from './env-validator';
-export { YamlValidator } from './yaml-validator';
-export { JsonValidator } from './json-validator';
-
 import { BaseValidator } from './base-validator';
 import { EnvValidator } from './env-validator';
 import { YamlValidator } from './yaml-validator';
 import { JsonValidator } from './json-validator';
-import { SchemaDefinition } from '../types';
+import { TypeValidator } from './type-validator';
+import { SchemaValidator } from './schema-validator';
+import { RuleEngine } from './rule-engine';
+import { ValidationContext } from '../types';
+import { ValidationError } from '../errors';
 
-export type ValidatorType = 'env' | 'yaml' | 'json';
+type ValidatorConstructor = new (context: ValidationContext) => BaseValidator;
 
-export function createValidator(type: ValidatorType, schema: SchemaDefinition): BaseValidator {
-  switch (type) {
-    case 'env':
-      return new EnvValidator(schema);
-    case 'yaml':
-      return new YamlValidator(schema);
-    case 'json':
-      return new JsonValidator(schema);
-    default:
-      throw new Error(`Unsupported validator type: ${type}`);
+class ValidatorRegistry {
+  private validators = new Map<string, ValidatorConstructor>();
+
+  constructor() {
+    this.registerDefaultValidators();
+  }
+
+  private registerDefaultValidators(): void {
+    this.register('env', EnvValidator);
+    this.register('.env', EnvValidator);
+    this.register('yaml', YamlValidator);
+    this.register('yml', YamlValidator);
+    this.register('.yaml', YamlValidator);
+    this.register('.yml', YamlValidator);
+    this.register('json', JsonValidator);
+    this.register('.json', JsonValidator);
+  }
+
+  register(format: string, validator: ValidatorConstructor): void {
+    this.validators.set(format.toLowerCase(), validator);
+  }
+
+  getValidator(format: string, context: ValidationContext): BaseValidator {
+    const normalizedFormat = format.toLowerCase().replace(/^\./g, '');
+    const ValidatorClass = this.validators.get(normalizedFormat) || this.validators.get(`.${normalizedFormat}`);
+    
+    if (!ValidatorClass) {
+      throw new ValidationError(
+        `No validator found for format: ${format}`,
+        'UNSUPPORTED_FORMAT',
+        { format, supportedFormats: Array.from(this.validators.keys()) }
+      );
+    }
+
+    return new ValidatorClass(context);
+  }
+
+  getSupportedFormats(): string[] {
+    return Array.from(this.validators.keys()).sort();
   }
 }
 
-export function getValidatorForFile(filePath: string, schema: SchemaDefinition): BaseValidator {
-  const extension = filePath.split('.').pop()?.toLowerCase();
-  
-  switch (extension) {
-    case 'env':
-      return createValidator('env', schema);
-    case 'yml':
-    case 'yaml':
-      return createValidator('yaml', schema);
-    case 'json':
-      return createValidator('json', schema);
-    default:
-      throw new Error(`No validator available for file extension: ${extension}`);
-  }
+const validatorRegistry = new ValidatorRegistry();
+
+export {
+  BaseValidator,
+  EnvValidator,
+  YamlValidator,
+  JsonValidator,
+  TypeValidator,
+  SchemaValidator,
+  RuleEngine,
+  ValidatorRegistry,
+  validatorRegistry
+};
+
+export function createValidator(format: string, context: ValidationContext): BaseValidator {
+  return validatorRegistry.getValidator(format, context);
+}
+
+export function registerValidator(format: string, validator: ValidatorConstructor): void {
+  validatorRegistry.register(format, validator);
+}
+
+export function getSupportedFormats(): string[] {
+  return validatorRegistry.getSupportedFormats();
 }
