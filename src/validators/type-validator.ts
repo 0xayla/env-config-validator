@@ -1,113 +1,159 @@
-import { TypeConstraint, TypeValidationResult, TYPE_PATTERNS, VariableType } from '../types/variable-types.js';
-import { ValidationError } from '../errors/validation-error.js';
+import { VariableType, ValidationRule } from '../types';
+import { ValidationError } from '../errors';
 
 export class TypeValidator {
-  static validate(value: string, constraint: TypeConstraint): TypeValidationResult {
-    try {
-      const convertedValue = this.convertValue(value, constraint.type);
-      
-      if (!this.validateType(convertedValue, constraint)) {
-        return {
-          isValid: false,
-          error: `Value '${value}' does not match type '${constraint.type}'`
-        };
-      }
-
-      if (!this.validateConstraints(convertedValue, constraint)) {
-        return {
-          isValid: false,
-          error: this.getConstraintError(value, constraint)
-        };
-      }
-
-      return {
-        isValid: true,
-        convertedValue
-      };
-    } catch (error) {
-      return {
-        isValid: false,
-        error: error instanceof Error ? error.message : 'Unknown validation error'
-      };
-    }
-  }
-
-  private static convertValue(value: string, type: VariableType): any {
-    switch (type) {
-      case 'string':
-        return value;
-      case 'number':
-        const num = Number(value);
-        if (isNaN(num)) {
-          throw new Error(`Cannot convert '${value}' to number`);
-        }
-        return num;
-      case 'boolean':
-        const lower = value.toLowerCase();
-        if (['true', '1', 'yes', 'on'].includes(lower)) return true;
-        if (['false', '0', 'no', 'off'].includes(lower)) return false;
-        throw new Error(`Cannot convert '${value}' to boolean`);
-      case 'port':
-        const port = Number(value);
-        if (isNaN(port) || port < 1 || port > 65535) {
-          throw new Error(`Invalid port number: ${value}`);
-        }
-        return port;
-      default:
-        return value;
-    }
-  }
-
-  private static validateType(value: any, constraint: TypeConstraint): boolean {
-    const { type } = constraint;
-    
-    switch (type) {
-      case 'email':
-        return TYPE_PATTERNS.email.test(value as string);
-      case 'url':
-        return TYPE_PATTERNS.url.test(value as string);
-      case 'path':
-        return TYPE_PATTERNS.path.test(value as string);
-      case 'port':
-        return typeof value === 'number' && value >= 1 && value <= 65535;
-      default:
+  private static readonly TYPE_PATTERNS = {
+    string: () => true,
+    number: (value: string) => !isNaN(Number(value)) && value.trim() !== '',
+    boolean: (value: string) => ['true', 'false', '1', '0', 'yes', 'no'].includes(value.toLowerCase()),
+    url: (value: string) => {
+      try {
+        new URL(value);
         return true;
+      } catch {
+        return false;
+      }
+    },
+    email: (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
+    port: (value: string) => {
+      const num = Number(value);
+      return !isNaN(num) && num >= 1 && num <= 65535 && Number.isInteger(num);
+    },
+    json: (value: string) => {
+      try {
+        JSON.parse(value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    uuid: (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+  };
+
+  static validateType(value: string, type: VariableType, variableName: string): void {
+    if (value === undefined || value === null) {
+      throw new ValidationError(
+        `Variable '${variableName}' is required but not provided`,
+        variableName
+      );
+    }
+
+    const validator = this.TYPE_PATTERNS[type];
+    if (!validator) {
+      throw new ValidationError(
+        `Unsupported variable type '${type}' for variable '${variableName}'`,
+        variableName
+      );
+    }
+
+    if (!validator(value)) {
+      const suggestion = this.getTypeSuggestion(type, value);
+      throw new ValidationError(
+        `Variable '${variableName}' has invalid ${type} format: '${value}'${suggestion ? `. ${suggestion}` : ''}`,
+        variableName
+      );
     }
   }
 
-  private static validateConstraints(value: any, constraint: TypeConstraint): boolean {
-    if (constraint.min !== undefined && typeof value === 'number' && value < constraint.min) {
-      return false;
+  static validateRule(value: string, rule: ValidationRule, variableName: string): void {
+    try {
+      switch (rule.type) {
+        case 'min_length':
+          if (value.length < rule.value) {
+            throw new ValidationError(
+              `Variable '${variableName}' must be at least ${rule.value} characters long (current: ${value.length})`,
+              variableName
+            );
+          }
+          break;
+
+        case 'max_length':
+          if (value.length > rule.value) {
+            throw new ValidationError(
+              `Variable '${variableName}' must be at most ${rule.value} characters long (current: ${value.length})`,
+              variableName
+            );
+          }
+          break;
+
+        case 'pattern':
+          const regex = new RegExp(rule.value);
+          if (!regex.test(value)) {
+            throw new ValidationError(
+              `Variable '${variableName}' does not match required pattern: ${rule.value}`,
+              variableName
+            );
+          }
+          break;
+
+        case 'enum':
+          if (!rule.values?.includes(value)) {
+            throw new ValidationError(
+              `Variable '${variableName}' must be one of: ${rule.values?.join(', ')} (current: '${value}')`,
+              variableName
+            );
+          }
+          break;
+
+        case 'min_value':
+          const minNum = Number(value);
+          if (isNaN(minNum) || minNum < rule.value) {
+            throw new ValidationError(
+              `Variable '${variableName}' must be at least ${rule.value} (current: ${value})`,
+              variableName
+            );
+          }
+          break;
+
+        case 'max_value':
+          const maxNum = Number(value);
+          if (isNaN(maxNum) || maxNum > rule.value) {
+            throw new ValidationError(
+              `Variable '${variableName}' must be at most ${rule.value} (current: ${value})`,
+              variableName
+            );
+          }
+          break;
+
+        default:
+          throw new ValidationError(
+            `Unknown validation rule type: ${(rule as any).type}`,
+            variableName
+          );
+      }
+    } catch (error) {
+      if (error instanceof ValidationError) {
+        throw error;
+      }
+      throw new ValidationError(
+        `Failed to validate rule '${rule.type}' for variable '${variableName}': ${error instanceof Error ? error.message : 'Unknown error'}`,
+        variableName
+      );
     }
-    
-    if (constraint.max !== undefined && typeof value === 'number' && value > constraint.max) {
-      return false;
-    }
-    
-    if (constraint.pattern && typeof value === 'string') {
-      return new RegExp(constraint.pattern).test(value);
-    }
-    
-    if (constraint.enum && !constraint.enum.includes(String(value))) {
-      return false;
-    }
-    
-    return true;
   }
 
-  private static getConstraintError(value: string, constraint: TypeConstraint): string {
-    if (constraint.min !== undefined && typeof value === 'number' && value < constraint.min) {
-      return `Value ${value} is below minimum ${constraint.min}`;
+  private static getTypeSuggestion(type: VariableType, value: string): string | null {
+    switch (type) {
+      case 'boolean':
+        return 'Expected: true, false, 1, 0, yes, or no';
+      case 'number':
+        return 'Expected a valid numeric value';
+      case 'port':
+        return 'Expected a number between 1 and 65535';
+      case 'email':
+        return 'Expected format: user@domain.com';
+      case 'url':
+        return 'Expected format: https://example.com';
+      case 'uuid':
+        return 'Expected format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx';
+      case 'json':
+        return 'Expected valid JSON string';
+      default:
+        return null;
     }
-    
-    if (constraint.max !== undefined && typeof value === 'number' && value > constraint.max) {
-      return `Value ${value} is above maximum ${constraint.max}`;
-    }
-    
-    if (constraint.enum) {
-      return `Value '${value}' must be one of: ${constraint.enum.join(', ')}`;
-    }
-    
-    return `Value '${value}' does not meet the specified constraints`;
+  }
+
+  static getAvailableTypes(): VariableType[] {
+    return Object.keys(this.TYPE_PATTERNS) as VariableType[];
   }
 }
