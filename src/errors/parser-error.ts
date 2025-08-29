@@ -1,60 +1,77 @@
 import { BaseError } from './base-error';
 
+export interface ParserContext {
+  file: string;
+  line?: number;
+  column?: number;
+  parser: string;
+  rawContent?: string;
+  cause?: Error;
+}
+
 export class ParserError extends BaseError {
-  public readonly filePath?: string;
-  public readonly line?: number;
-  public readonly column?: number;
-  public readonly parseContext?: string;
+  public readonly parser: string;
 
   constructor(
     message: string,
-    filePath?: string,
+    context: ParserContext
+  ) {
+    super(
+      message,
+      'PARSER_ERROR',
+      context
+    );
+    this.parser = context.parser;
+  }
+
+  public static fileNotFound(file: string, parser: string): ParserError {
+    return new ParserError(
+      `File not found: ${file}`,
+      { file, parser }
+    );
+  }
+
+  public static syntaxError(
+    file: string,
+    parser: string,
     line?: number,
     column?: number,
-    parseContext?: string
-  ) {
-    const details = {
-      ...(filePath && { filePath }),
-      ...(line !== undefined && { line }),
-      ...(column !== undefined && { column }),
-      ...(parseContext && { parseContext })
-    };
-
-    super(message, 'PARSER_ERROR', Object.keys(details).length > 0 ? details : undefined);
-    this.filePath = filePath;
-    this.line = line;
-    this.column = column;
-    this.parseContext = parseContext;
-  }
-
-  public static fileNotFound(filePath: string): ParserError {
-    return new ParserError(
-      `Configuration file not found: ${filePath}`,
-      filePath
-    );
-  }
-
-  public static invalidFormat(
-    filePath: string,
-    formatType: string,
-    parseError?: string
+    cause?: Error
   ): ParserError {
-    const message = `Invalid ${formatType} format in file: ${filePath}`;
-    const fullMessage = parseError ? `${message}. ${parseError}` : message;
-    
     return new ParserError(
-      fullMessage,
-      filePath,
-      undefined,
-      undefined,
-      formatType
+      `Syntax error in ${file}${line ? ` at line ${line}` : ''}`,
+      {
+        file,
+        parser,
+        line,
+        column,
+        cause
+      }
     );
   }
 
-  public static readError(filePath: string, error: Error): ParserError {
+  public static unsupportedFormat(
+    file: string,
+    parser: string
+  ): ParserError {
     return new ParserError(
-      `Failed to read file: ${filePath}. ${error.message}`,
-      filePath
+      `Unsupported file format: ${file}`,
+      { file, parser }
+    );
+  }
+
+  public static readError(
+    file: string,
+    parser: string,
+    cause: Error
+  ): ParserError {
+    return new ParserError(
+      `Failed to read file: ${file}`,
+      {
+        file,
+        parser,
+        cause
+      }
     );
   }
 }
