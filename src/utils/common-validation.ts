@@ -1,165 +1,185 @@
-import { ValidationResult, ValidationError, VariableType } from '../types/index.js';
-import { BaseError } from '../errors/base-error.js';
+import { ValidationResult } from '../types';
+import { ValidationError } from '../errors';
 
 /**
- * Common validation utilities shared across different validators
+ * Common validation utilities used across different validators
  */
-export class CommonValidationUtils {
+export class CommonValidation {
   /**
-   * Validates that a value matches the expected type
+   * Validates that a value is not null or undefined
    */
-  static validateType(value: string, expectedType: VariableType, variableName: string): ValidationError[] {
-    const errors: ValidationError[] = [];
-
-    switch (expectedType) {
-      case 'string':
-        // String validation (always valid for env vars)
-        break;
-      case 'number':
-        if (isNaN(Number(value))) {
-          errors.push({
-            variable: variableName,
-            message: `Expected number, got "${value}"`,
-            value,
-            expectedType
-          });
-        }
-        break;
-      case 'boolean':
-        const booleanValues = ['true', 'false', '1', '0', 'yes', 'no'];
-        if (!booleanValues.includes(value.toLowerCase())) {
-          errors.push({
-            variable: variableName,
-            message: `Expected boolean (${booleanValues.join(', ')}), got "${value}"`,
-            value,
-            expectedType
-          });
-        }
-        break;
-      case 'email':
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!emailRegex.test(value)) {
-          errors.push({
-            variable: variableName,
-            message: `Expected valid email address, got "${value}"`,
-            value,
-            expectedType
-          });
-        }
-        break;
-      case 'url':
-        try {
-          new URL(value);
-        } catch {
-          errors.push({
-            variable: variableName,
-            message: `Expected valid URL, got "${value}"`,
-            value,
-            expectedType
-          });
-        }
-        break;
+  static validateRequired(value: any, fieldName: string): void {
+    if (value === null || value === undefined) {
+      throw new ValidationError(`Field '${fieldName}' is required but was not provided`);
     }
-
-    return errors;
   }
 
   /**
-   * Validates that required variables are present
+   * Validates string length constraints
    */
-  static validateRequired(variables: Record<string, string>, requiredVars: string[]): ValidationError[] {
-    const errors: ValidationError[] = [];
-    const missingVars = requiredVars.filter(varName => !(varName in variables));
-
-    for (const varName of missingVars) {
-      errors.push({
-        variable: varName,
-        message: `Required variable "${varName}" is missing`,
-        value: undefined,
-        expectedType: undefined
-      });
+  static validateStringLength(
+    value: string,
+    fieldName: string,
+    minLength?: number,
+    maxLength?: number
+  ): void {
+    if (minLength !== undefined && value.length < minLength) {
+      throw new ValidationError(
+        `Field '${fieldName}' must be at least ${minLength} characters long, got ${value.length}`
+      );
     }
 
-    return errors;
+    if (maxLength !== undefined && value.length > maxLength) {
+      throw new ValidationError(
+        `Field '${fieldName}' must be at most ${maxLength} characters long, got ${value.length}`
+      );
+    }
   }
 
   /**
-   * Validates variable patterns using regex
+   * Validates numeric range constraints
    */
-  static validatePattern(value: string, pattern: RegExp, variableName: string): ValidationError[] {
-    const errors: ValidationError[] = [];
-
-    if (!pattern.test(value)) {
-      errors.push({
-        variable: variableName,
-        message: `Value "${value}" does not match required pattern ${pattern.source}`,
-        value,
-        expectedType: undefined
-      });
+  static validateNumericRange(
+    value: number,
+    fieldName: string,
+    min?: number,
+    max?: number
+  ): void {
+    if (min !== undefined && value < min) {
+      throw new ValidationError(
+        `Field '${fieldName}' must be at least ${min}, got ${value}`
+      );
     }
 
-    return errors;
+    if (max !== undefined && value > max) {
+      throw new ValidationError(
+        `Field '${fieldName}' must be at most ${max}, got ${value}`
+      );
+    }
   }
 
   /**
-   * Validates that a value is within allowed values
+   * Validates that a value matches one of the allowed values
    */
-  static validateEnum(value: string, allowedValues: string[], variableName: string): ValidationError[] {
-    const errors: ValidationError[] = [];
-
+  static validateEnum(
+    value: string,
+    fieldName: string,
+    allowedValues: string[]
+  ): void {
     if (!allowedValues.includes(value)) {
-      errors.push({
-        variable: variableName,
-        message: `Value "${value}" is not in allowed values: ${allowedValues.join(', ')}`,
-        value,
-        expectedType: undefined
-      });
+      throw new ValidationError(
+        `Field '${fieldName}' must be one of [${allowedValues.join(', ')}], got '${value}'`
+      );
     }
-
-    return errors;
   }
 
   /**
-   * Combines multiple validation results into a single result
+   * Validates that a value matches a regex pattern
    */
-  static combineResults(...results: ValidationResult[]): ValidationResult {
-    const combinedErrors: ValidationError[] = [];
-    let isValid = true;
+  static validatePattern(
+    value: string,
+    fieldName: string,
+    pattern: RegExp,
+    patternDescription?: string
+  ): void {
+    if (!pattern.test(value)) {
+      const description = patternDescription || pattern.toString();
+      throw new ValidationError(
+        `Field '${fieldName}' does not match required pattern ${description}, got '${value}'`
+      );
+    }
+  }
 
-    for (const result of results) {
-      if (!result.isValid) {
-        isValid = false;
-      }
-      combinedErrors.push(...result.errors);
+  /**
+   * Sanitizes input by trimming whitespace and normalizing case
+   */
+  static sanitizeInput(value: string, options?: {
+    trim?: boolean;
+    toLowerCase?: boolean;
+    toUpperCase?: boolean;
+  }): string {
+    let result = value;
+
+    if (options?.trim !== false) {
+      result = result.trim();
     }
 
+    if (options?.toLowerCase) {
+      result = result.toLowerCase();
+    }
+
+    if (options?.toUpperCase) {
+      result = result.toUpperCase();
+    }
+
+    return result;
+  }
+
+  /**
+   * Converts string boolean representations to actual boolean values
+   */
+  static parseBoolean(value: string): boolean {
+    const normalizedValue = value.toLowerCase().trim();
+    
+    switch (normalizedValue) {
+      case 'true':
+      case '1':
+      case 'yes':
+      case 'on':
+        return true;
+      case 'false':
+      case '0':
+      case 'no':
+      case 'off':
+        return false;
+      default:
+        throw new ValidationError(`Cannot parse '${value}' as boolean`);
+    }
+  }
+
+  /**
+   * Safely parses a number with proper error handling
+   */
+  static parseNumber(value: string, fieldName: string): number {
+    const trimmedValue = value.trim();
+    
+    if (trimmedValue === '') {
+      throw new ValidationError(`Field '${fieldName}' cannot be empty when expecting a number`);
+    }
+
+    const numValue = Number(trimmedValue);
+    
+    if (isNaN(numValue)) {
+      throw new ValidationError(`Field '${fieldName}' must be a valid number, got '${value}'`);
+    }
+
+    if (!isFinite(numValue)) {
+      throw new ValidationError(`Field '${fieldName}' must be a finite number, got '${value}'`);
+    }
+
+    return numValue;
+  }
+
+  /**
+   * Creates a comprehensive validation result
+   */
+  static createValidationResult(
+    isValid: boolean,
+    errors: ValidationError[] = [],
+    warnings: string[] = []
+  ): ValidationResult {
     return {
       isValid,
-      errors: combinedErrors
+      errors: errors.map(error => ({
+        message: error.message,
+        field: error.field,
+        value: error.value,
+        type: 'validation'
+      })),
+      warnings: warnings.map(warning => ({
+        message: warning,
+        type: 'warning'
+      }))
     };
-  }
-
-  /**
-   * Creates a validation result from errors array
-   */
-  static createResult(errors: ValidationError[]): ValidationResult {
-    return {
-      isValid: errors.length === 0,
-      errors
-    };
-  }
-
-  /**
-   * Sanitizes variable names for logging and error messages
-   */
-  static sanitizeVariableName(name: string): string {
-    return name.replace(/[^a-zA-Z0-9_]/g, '_');
-  }
-
-  /**
-   * Checks if a value is empty or whitespace only
-   */
-  static isEmpty(value: string | undefined | null): boolean {
-    return !value || value.trim().length === 0;
   }
 }
