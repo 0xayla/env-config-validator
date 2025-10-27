@@ -1,68 +1,89 @@
-import { ConfigParser } from '../types/index.js';
-import { ValidationError } from '../utils/validation.js';
+import { ParserError } from '../errors/parser-error';
+import { EnvVariable } from '../types';
 
-/**
- * Parser for JSON configuration files
- */
-export class JsonParser implements ConfigParser {
-  private readonly supportedExtensions = ['.json'];
+export class JsonParser {
+  static parse(content: string, filePath: string): EnvVariable[] {
+    if (!content || content.trim().length === 0) {
+      throw new ParserError(`JSON file is empty: ${filePath}`);
+    }
 
-  /**
-   * Check if the file extension is supported by this parser
-   */
-  canParse(filePath: string): boolean {
-    return this.supportedExtensions.some(ext => filePath.toLowerCase().endsWith(ext));
+    let parsed: any;
+    try {
+      parsed = JSON.parse(content);
+    } catch (error) {
+      const jsonError = error as SyntaxError;
+      throw new ParserError(
+        `Invalid JSON syntax: ${jsonError.message}`,
+        filePath
+      );
+    }
+
+    if (typeof parsed !== 'object' || parsed === null) {
+      throw new ParserError(
+        'JSON file must contain an object at root level',
+        filePath
+      );
+    }
+
+    if (Array.isArray(parsed)) {
+      throw new ParserError(
+        'JSON file cannot have an array at root level',
+        filePath
+      );
+    }
+
+    const variables: EnvVariable[] = [];
+    this.extractVariables(parsed, '', variables, filePath);
+    
+    if (variables.length === 0) {
+      throw new ParserError(
+        'JSON file contains no valid environment variables',
+        filePath
+      );
+    }
+
+    return variables;
   }
 
-  /**
-   * Parse JSON file content into key-value pairs
-   */
-  async parse(content: string, filePath: string): Promise<Record<string, any>> {
-    try {
-      const parsed = JSON.parse(content);
-      
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        throw new ValidationError(
-          `Invalid JSON structure in ${filePath}. Expected an object with key-value pairs.`
+  private static extractVariables(
+    obj: any,
+    prefix: string,
+    variables: EnvVariable[],
+    filePath: string
+  ): void {
+    for (const [key, value] of Object.entries(obj)) {
+      // Validate key format
+      if (typeof key !== 'string' || !/^[A-Z_][A-Z0-9_]*$/i.test(key)) {
+        throw new ParserError(
+          `Invalid variable name '${key}': must contain only letters, numbers, and underscores`,
+          filePath
         );
       }
 
-      // Flatten nested objects with dot notation
-      return this.flattenObject(parsed);
-    } catch (error) {
-      if (error instanceof ValidationError) {
-        throw error;
-      }
-      
-      throw new ValidationError(
-        `Failed to parse JSON file ${filePath}: ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
-    }
-  }
+      const fullKey = prefix ? `${prefix}_${key}` : key;
 
-  /**
-   * Flatten nested objects using dot notation
-   */
-  private flattenObject(obj: Record<string, any>, prefix = ''): Record<string, any> {
-    const flattened: Record<string, any> = {};
-
-    for (const [key, value] of Object.entries(obj)) {
-      const fullKey = prefix ? `${prefix}.${key}` : key;
-
-      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-        Object.assign(flattened, this.flattenObject(value, fullKey));
+      if (value === null || value === undefined) {
+        variables.push({
+          key: fullKey.toUpperCase(),
+          value: '',
+          source: filePath
+        });
+      } else if (typeof value === 'object' && !Array.isArray(value)) {
+        // Nested object - recurse
+        this.extractVariables(value, fullKey.toUpperCase(), variables, filePath);
+      } else if (Array.isArray(value)) {
+        throw new ParserError(
+          `Array values not supported for key '${fullKey}'`,
+          filePath
+        );
       } else {
-        flattened[fullKey] = value;
+        // Convert to string
+        variables.push({
+          key: fullKey.toUpperCase(),
+          value: String(value),
+          source: filePath
+        });
       }
     }
-
-    return flattened;
-  }
-
-  /**
-   * Get the format name for this parser
-   */
-  getFormat(): string {
-    return 'JSON';
   }
 }
