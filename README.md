@@ -4,4 +4,4 @@ A CLI tool that validates environment configuration files against defined schema
 
 ## Updates
 
-Commit 31
+Commit 32
