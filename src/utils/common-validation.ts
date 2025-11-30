@@ -1,185 +1,129 @@
-import { ValidationResult } from '../types';
-import { ValidationError } from '../errors';
+import { EnvVariable } from '../types';
+import { ValidationError } from '../errors/validation-error';
 
-/**
- * Common validation utilities used across different validators
- */
 export class CommonValidation {
-  /**
-   * Validates that a value is not null or undefined
-   */
-  static validateRequired(value: any, fieldName: string): void {
-    if (value === null || value === undefined) {
-      throw new ValidationError(`Field '${fieldName}' is required but was not provided`);
+  static validateRequired(variables: Record<string, EnvVariable>, requiredKeys: string[]): ValidationError[] {
+    const errors: ValidationError[] = [];
+    
+    for (const key of requiredKeys) {
+      const variable = variables[key];
+      if (!variable || !variable.value || variable.value.trim() === '') {
+        errors.push(new ValidationError(
+          `Missing required variable: ${key}`,
+          key,
+          'required'
+        ));
+      }
     }
+    
+    return errors;
   }
 
-  /**
-   * Validates string length constraints
-   */
-  static validateStringLength(
-    value: string,
-    fieldName: string,
-    minLength?: number,
-    maxLength?: number
-  ): void {
-    if (minLength !== undefined && value.length < minLength) {
-      throw new ValidationError(
-        `Field '${fieldName}' must be at least ${minLength} characters long, got ${value.length}`
-      );
+  static validateTypes(variables: Record<string, EnvVariable>): ValidationError[] {
+    const errors: ValidationError[] = [];
+    
+    for (const [key, variable] of Object.entries(variables)) {
+      if (!variable.value) continue;
+      
+      const typeError = this.validateSingleType(variable);
+      if (typeError) {
+        errors.push(new ValidationError(
+          typeError,
+          key,
+          'type'
+        ));
+      }
     }
-
-    if (maxLength !== undefined && value.length > maxLength) {
-      throw new ValidationError(
-        `Field '${fieldName}' must be at most ${maxLength} characters long, got ${value.length}`
-      );
-    }
+    
+    return errors;
   }
 
-  /**
-   * Validates numeric range constraints
-   */
-  static validateNumericRange(
-    value: number,
-    fieldName: string,
+  private static validateSingleType(variable: EnvVariable): string | null {
+    const { value, type } = variable;
+    
+    // Handle empty strings for optional variables
+    if (!value || value.trim() === '') {
+      return variable.required ? `Required variable cannot be empty` : null;
+    }
+    
+    switch (type) {
+      case 'number':
+        if (isNaN(Number(value)) || value.trim() === '') {
+          return `Expected number but got: ${value}`;
+        }
+        break;
+      case 'boolean':
+        const lowerValue = value.toLowerCase().trim();
+        if (!['true', 'false', '1', '0', 'yes', 'no'].includes(lowerValue)) {
+          return `Expected boolean but got: ${value}`;
+        }
+        break;
+      case 'string':
+        // Strings are always valid, but check for specific patterns if needed
+        break;
+      default:
+        return `Unknown type: ${type}`;
+    }
+    
+    return null;
+  }
+
+  static validateFormat(variable: EnvVariable, pattern?: RegExp): ValidationError | null {
+    if (!pattern || !variable.value) return null;
+    
+    if (!pattern.test(variable.value)) {
+      return new ValidationError(
+        `Value does not match required format`,
+        variable.key,
+        'format'
+      );
+    }
+    
+    return null;
+  }
+
+  static validateRange(
+    variable: EnvVariable,
     min?: number,
     max?: number
-  ): void {
-    if (min !== undefined && value < min) {
-      throw new ValidationError(
-        `Field '${fieldName}' must be at least ${min}, got ${value}`
-      );
-    }
-
-    if (max !== undefined && value > max) {
-      throw new ValidationError(
-        `Field '${fieldName}' must be at most ${max}, got ${value}`
-      );
-    }
-  }
-
-  /**
-   * Validates that a value matches one of the allowed values
-   */
-  static validateEnum(
-    value: string,
-    fieldName: string,
-    allowedValues: string[]
-  ): void {
-    if (!allowedValues.includes(value)) {
-      throw new ValidationError(
-        `Field '${fieldName}' must be one of [${allowedValues.join(', ')}], got '${value}'`
-      );
-    }
-  }
-
-  /**
-   * Validates that a value matches a regex pattern
-   */
-  static validatePattern(
-    value: string,
-    fieldName: string,
-    pattern: RegExp,
-    patternDescription?: string
-  ): void {
-    if (!pattern.test(value)) {
-      const description = patternDescription || pattern.toString();
-      throw new ValidationError(
-        `Field '${fieldName}' does not match required pattern ${description}, got '${value}'`
-      );
-    }
-  }
-
-  /**
-   * Sanitizes input by trimming whitespace and normalizing case
-   */
-  static sanitizeInput(value: string, options?: {
-    trim?: boolean;
-    toLowerCase?: boolean;
-    toUpperCase?: boolean;
-  }): string {
-    let result = value;
-
-    if (options?.trim !== false) {
-      result = result.trim();
-    }
-
-    if (options?.toLowerCase) {
-      result = result.toLowerCase();
-    }
-
-    if (options?.toUpperCase) {
-      result = result.toUpperCase();
-    }
-
-    return result;
-  }
-
-  /**
-   * Converts string boolean representations to actual boolean values
-   */
-  static parseBoolean(value: string): boolean {
-    const normalizedValue = value.toLowerCase().trim();
+  ): ValidationError | null {
+    if (variable.type !== 'number' || !variable.value) return null;
     
-    switch (normalizedValue) {
-      case 'true':
-      case '1':
-      case 'yes':
-      case 'on':
-        return true;
-      case 'false':
-      case '0':
-      case 'no':
-      case 'off':
-        return false;
+    const numValue = Number(variable.value);
+    
+    if (min !== undefined && numValue < min) {
+      return new ValidationError(
+        `Value ${numValue} is below minimum ${min}`,
+        variable.key,
+        'range'
+      );
+    }
+    
+    if (max !== undefined && numValue > max) {
+      return new ValidationError(
+        `Value ${numValue} is above maximum ${max}`,
+        variable.key,
+        'range'
+      );
+    }
+    
+    return null;
+  }
+
+  static sanitizeValue(value: string, type: 'string' | 'number' | 'boolean'): string {
+    if (!value) return '';
+    
+    switch (type) {
+      case 'boolean':
+        const lower = value.toLowerCase().trim();
+        if (['1', 'yes', 'on'].includes(lower)) return 'true';
+        if (['0', 'no', 'off'].includes(lower)) return 'false';
+        return lower;
+      case 'number':
+        return value.trim();
+      case 'string':
       default:
-        throw new ValidationError(`Cannot parse '${value}' as boolean`);
+        return value.trim();
     }
-  }
-
-  /**
-   * Safely parses a number with proper error handling
-   */
-  static parseNumber(value: string, fieldName: string): number {
-    const trimmedValue = value.trim();
-    
-    if (trimmedValue === '') {
-      throw new ValidationError(`Field '${fieldName}' cannot be empty when expecting a number`);
-    }
-
-    const numValue = Number(trimmedValue);
-    
-    if (isNaN(numValue)) {
-      throw new ValidationError(`Field '${fieldName}' must be a valid number, got '${value}'`);
-    }
-
-    if (!isFinite(numValue)) {
-      throw new ValidationError(`Field '${fieldName}' must be a finite number, got '${value}'`);
-    }
-
-    return numValue;
-  }
-
-  /**
-   * Creates a comprehensive validation result
-   */
-  static createValidationResult(
-    isValid: boolean,
-    errors: ValidationError[] = [],
-    warnings: string[] = []
-  ): ValidationResult {
-    return {
-      isValid,
-      errors: errors.map(error => ({
-        message: error.message,
-        field: error.field,
-        value: error.value,
-        type: 'validation'
-      })),
-      warnings: warnings.map(warning => ({
-        message: warning,
-        type: 'warning'
-      }))
-    };
   }
 }

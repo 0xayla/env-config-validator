@@ -3,99 +3,81 @@ import { ParserError } from '../errors/parser-error';
 import { EnvVariable } from '../types';
 
 export class YamlParser {
-  static parse(content: string, filePath: string): EnvVariable[] {
-    if (!content || content.trim().length === 0) {
-      throw new ParserError(`YAML file is empty: ${filePath}`);
-    }
-
-    let parsed: any;
+  parse(content: string): Record<string, EnvVariable> {
     try {
-      parsed = yaml.load(content);
-    } catch (error) {
-      const yamlError = error as yaml.YAMLException;
-      const errorMessage = yamlError.message || 'Invalid YAML syntax';
-      const lineInfo = yamlError.mark ? ` at line ${yamlError.mark.line + 1}` : '';
+      const parsed = yaml.load(content) as Record<string, any>;
       
-      throw new ParserError(
-        `YAML parsing error: ${errorMessage}${lineInfo}`,
-        filePath,
-        yamlError.mark?.line ? yamlError.mark.line + 1 : undefined
-      );
-    }
+      if (!parsed || typeof parsed !== 'object') {
+        throw new ParserError('Invalid YAML structure: expected object at root level');
+      }
 
-    if (parsed === null || parsed === undefined) {
-      throw new ParserError(
-        'YAML file is empty or contains no valid data',
-        filePath
-      );
+      return this.flattenYamlObject(parsed);
+    } catch (error) {
+      if (error instanceof ParserError) {
+        throw error;
+      }
+      throw new ParserError(`Failed to parse YAML: ${error.message}`);
     }
-
-    if (typeof parsed !== 'object') {
-      throw new ParserError(
-        'YAML file must contain an object at root level',
-        filePath
-      );
-    }
-
-    if (Array.isArray(parsed)) {
-      throw new ParserError(
-        'YAML file cannot have an array at root level',
-        filePath
-      );
-    }
-
-    const variables: EnvVariable[] = [];
-    this.extractVariables(parsed, '', variables, filePath);
-    
-    if (variables.length === 0) {
-      throw new ParserError(
-        'YAML file contains no valid environment variables',
-        filePath
-      );
-    }
-
-    return variables;
   }
 
-  private static extractVariables(
-    obj: any,
-    prefix: string,
-    variables: EnvVariable[],
-    filePath: string
-  ): void {
+  private flattenYamlObject(
+    obj: Record<string, any>,
+    prefix = '',
+    result: Record<string, EnvVariable> = {}
+  ): Record<string, EnvVariable> {
     for (const [key, value] of Object.entries(obj)) {
-      // Validate key format
-      if (typeof key !== 'string' || !/^[A-Z_][A-Z0-9_]*$/i.test(key)) {
-        throw new ParserError(
-          `Invalid variable name '${key}': must contain only letters, numbers, and underscores`,
-          filePath
-        );
-      }
-
-      const fullKey = prefix ? `${prefix}_${key}` : key;
-
+      const fullKey = prefix ? `${prefix}_${key.toUpperCase()}` : key.toUpperCase();
+      
       if (value === null || value === undefined) {
-        variables.push({
-          key: fullKey.toUpperCase(),
+        result[fullKey] = {
+          key: fullKey,
           value: '',
-          source: filePath
-        });
-      } else if (typeof value === 'object' && !Array.isArray(value)) {
-        // Nested object - recurse
-        this.extractVariables(value, fullKey.toUpperCase(), variables, filePath);
+          required: false,
+          type: 'string'
+        };
       } else if (Array.isArray(value)) {
-        throw new ParserError(
-          `Array values not supported for key '${fullKey}'`,
-          filePath
-        );
+        // Handle arrays by converting to comma-separated string
+        // Special handling for nested objects in arrays
+        const arrayValue = value.map(item => {
+          if (typeof item === 'object' && item !== null) {
+            return JSON.stringify(item);
+          }
+          return String(item);
+        }).join(',');
+        
+        result[fullKey] = {
+          key: fullKey,
+          value: arrayValue,
+          required: true,
+          type: 'string'
+        };
+      } else if (typeof value === 'object') {
+        this.flattenYamlObject(value, fullKey, result);
       } else {
-        // Convert to string
-        variables.push({
-          key: fullKey.toUpperCase(),
+        result[fullKey] = {
+          key: fullKey,
           value: String(value),
-          source: filePath
-        });
+          required: true,
+          type: this.inferType(value)
+        };
       }
+    }
+
+    return result;
+  }
+
+  private inferType(value: any): 'string' | 'number' | 'boolean' {
+    if (typeof value === 'boolean') return 'boolean';
+    if (typeof value === 'number') return 'number';
+    return 'string';
+  }
+
+  validateStructure(content: string): boolean {
+    try {
+      const parsed = yaml.load(content);
+      return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+    } catch {
+      return false;
     }
   }
 }
